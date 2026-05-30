@@ -46,6 +46,46 @@ function polygonizeTetra(points, values, iso) {
   return [];
 }
 
+function trilinearOffset(u, v, w, offsets) {
+  const c00 = [
+    offsets[0][0] * (1 - u) + offsets[1][0] * u,
+    offsets[0][1] * (1 - u) + offsets[1][1] * u,
+    offsets[0][2] * (1 - u) + offsets[1][2] * u
+  ];
+  const c10 = [
+    offsets[3][0] * (1 - u) + offsets[2][0] * u,
+    offsets[3][1] * (1 - u) + offsets[2][1] * u,
+    offsets[3][2] * (1 - u) + offsets[2][2] * u
+  ];
+  const c01 = [
+    offsets[4][0] * (1 - u) + offsets[5][0] * u,
+    offsets[4][1] * (1 - u) + offsets[5][1] * u,
+    offsets[4][2] * (1 - u) + offsets[5][2] * u
+  ];
+  const c11 = [
+    offsets[7][0] * (1 - u) + offsets[6][0] * u,
+    offsets[7][1] * (1 - u) + offsets[6][1] * u,
+    offsets[7][2] * (1 - u) + offsets[6][2] * u
+  ];
+
+  const c0 = [
+    c00[0] * (1 - v) + c10[0] * v,
+    c00[1] * (1 - v) + c10[1] * v,
+    c00[2] * (1 - v) + c10[2] * v
+  ];
+  const c1 = [
+    c01[0] * (1 - v) + c11[0] * v,
+    c01[1] * (1 - v) + c11[1] * v,
+    c01[2] * (1 - v) + c11[2] * v
+  ];
+
+  return [
+    c0[0] * (1 - w) + c1[0] * w,
+    c0[1] * (1 - w) + c1[1] * w,
+    c0[2] * (1 - w) + c1[2] * w
+  ];
+}
+
 export function resolveAdaptiveResolution(settings) {
   if (!settings.adaptiveQuality) return settings.resolution;
   const volume = settings.cropX * settings.cropY * settings.cropZ;
@@ -55,7 +95,7 @@ export function resolveAdaptiveResolution(settings) {
 }
 
 export function buildImplicitBuffers(params) {
-  const { surfaceKey, resolution, repeats, frequency, isovalue, thickness, mode, crop, scale } = params;
+  const { surfaceKey, resolution, repeats, frequency, isovalue, thickness, mode, crop, scale, cornerOffsets = [] } = params;
   const nx = resolution;
   const ny = resolution;
   const nz = resolution;
@@ -63,13 +103,20 @@ export function buildImplicitBuffers(params) {
   const max = [crop.x * 0.5, crop.y * 0.5, crop.z * 0.5];
   const step = [(max[0] - min[0]) / (nx - 1), (max[1] - min[1]) / (ny - 1), (max[2] - min[2]) / (nz - 1)];
 
+  const offsets = cornerOffsets.length === 8 ? cornerOffsets : Array.from({ length: 8 }, () => [0, 0, 0]);
+
   const vertices = [];
   const normals = [];
 
   const valueAt = (x, y, z) => {
-    const fx = x * frequency * repeats.x;
-    const fy = y * frequency * repeats.y;
-    const fz = z * frequency * repeats.z;
+    const u = (x - min[0]) / (max[0] - min[0]);
+    const v = (y - min[1]) / (max[1] - min[1]);
+    const w = (z - min[2]) / (max[2] - min[2]);
+    const off = trilinearOffset(u, v, w, offsets);
+
+    const fx = (x + off[0]) * frequency * repeats.x;
+    const fy = (y + off[1]) * frequency * repeats.y;
+    const fz = (z + off[2]) * frequency * repeats.z;
     const base = evaluateSurface(surfaceKey, fx, fy, fz) - isovalue;
     if (mode === "unit") return base;
     if (mode === "wall") return Math.abs(base) - thickness;
@@ -114,6 +161,7 @@ export function buildGeometryFromBuffers(buffers) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(buffers.position, 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(buffers.normal, 3));
+  geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
 }
