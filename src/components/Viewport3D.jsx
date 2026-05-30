@@ -21,9 +21,9 @@ function hexToColor(hex) {
   return new THREE.Color(hex);
 }
 
-function getMaterial(settings, wireframe = false) {
-  const shared = { wireframe, side: THREE.DoubleSide };
-  if (settings.material === "dichroic") {
+function getMaterial(settings, wireframe = false, flatShading = false) {
+  const shared = { wireframe, flatShading, side: settings.showBackFaces ? THREE.DoubleSide : THREE.FrontSide };
+  if (settings.foilMaterial) {
     const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, metalness: 0.85, clearcoat: 1, clearcoatRoughness: 0.08, reflectivity: 1, ...shared });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uColorA = { value: hexToColor(settings.dichroicA) };
@@ -44,9 +44,6 @@ function getMaterial(settings, wireframe = false) {
     mat.needsUpdate = true;
     return mat;
   }
-  if (settings.material === "concrete") return new THREE.MeshStandardMaterial({ color: 0xb8b3aa, roughness: 0.95, metalness: 0.05, ...shared });
-  if (settings.material === "ceramic") return new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.7, metalness: 0.1, ...shared });
-  if (settings.material === "metal") return new THREE.MeshStandardMaterial({ color: 0x9ba3a6, roughness: 0.3, metalness: 0.7, ...shared });
   return new THREE.MeshStandardMaterial({ color: 0x7da0a8, roughness: 0.55, metalness: 0.2, ...shared });
 }
 
@@ -75,6 +72,7 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
   const latticeHandlesRef = useRef([]);
   const boxLinesRef = useRef(null);
   const latticeLinesRef = useRef(null);
+  const gridRef = useRef(null);
   const transformRef = useRef(null);
   const activeHandleRef = useRef(null);
 
@@ -148,6 +146,8 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
     const grid = new THREE.GridHelper(40, 40, 0x3d5872, 0x1a2a3a);
     grid.position.y = -4;
     scene.add(grid);
+    grid.visible = !!settingsRef.current.showGrid;
+    gridRef.current = grid;
 
     meshGroupRef.current = new THREE.Group();
     scene.add(meshGroupRef.current);
@@ -156,9 +156,11 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
     boxGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(BOX_EDGES.length * 2 * 3), 3));
     boxLinesRef.current = new THREE.LineSegments(boxGeom, new THREE.LineBasicMaterial({ color: 0xb58f50 }));
     scene.add(boxLinesRef.current);
+    boxLinesRef.current.visible = !!settingsRef.current.showBoundingBox;
 
     latticeLinesRef.current = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8ea1b3, transparent: true, opacity: 0.45 }));
     scene.add(latticeLinesRef.current);
+    latticeLinesRef.current.visible = !!settingsRef.current.showLatticeControls;
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -208,6 +210,11 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
     if (!transformRef.current) return;
     transformRef.current.setMode(settings.gumballMode === "rotate" ? "rotate" : "translate");
   }, [settings.gumballMode]);
+
+  useEffect(() => {
+    if (!gridRef.current) return;
+    gridRef.current.visible = !!settings.showGrid;
+  }, [settings.showGrid]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -270,25 +277,33 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
     latticeLinesRef.current.geometry.dispose();
     latticeLinesRef.current.geometry = new THREE.BufferGeometry();
     latticeLinesRef.current.geometry.setAttribute("position", new THREE.Float32BufferAttribute(lineVerts, 3));
-  }, [settings.cornerOffsets, settings.latticeOffsets, settings.latticeDivX, settings.latticeDivY, settings.latticeDivZ, settings.cropX, settings.cropY, settings.cropZ, settings.scale]);
+    boxLinesRef.current.visible = !!settings.showBoundingBox;
+    latticeLinesRef.current.visible = !!settings.showLatticeControls;
+
+    for (const h of cornerHandlesRef.current) h.visible = !!settings.showBoundingBox;
+    for (const h of latticeHandlesRef.current) h.visible = !!settings.showLatticeControls;
+  }, [settings.cornerOffsets, settings.latticeOffsets, settings.latticeDivX, settings.latticeDivY, settings.latticeDivZ, settings.cropX, settings.cropY, settings.cropZ, settings.scale, settings.showBoundingBox, settings.showLatticeControls]);
 
   useEffect(() => {
     const group = meshGroupRef.current;
     if (!group || !geometry) return;
     while (group.children.length) {
       const c = group.children.pop();
-      c.geometry?.dispose?.();
+      // Geometry is owned by App state and shared across instances.
+      if (c.type === "LineSegments") c.geometry?.dispose?.();
       c.material?.dispose?.();
       group.remove(c);
     }
 
     const wire = settings.displayMode === "wireframe";
-    const mat = settings.displayMode === "points" ? new THREE.PointsMaterial({ color: 0x8ad8ff, size: 0.03 }) : getMaterial(settings, wire);
+    const flatShading = !!geometry.userData?.flatShaded;
+    const mat = settings.displayMode === "points" ? new THREE.PointsMaterial({ color: 0x8ad8ff, size: 0.03 }) : getMaterial(settings, wire, flatShading);
     if (clipPlane) mat.clippingPlanes = [clipPlane];
 
     const stepX = settings.cropX * settings.scale;
     const stepY = settings.cropY * settings.scale;
     const stepZ = settings.cropZ * settings.scale;
+    const quadLinePositions = geometry.userData?.quadLinePositions || null;
 
     for (let iz = 0; iz < settings.arrayZ; iz++) {
       for (let iy = 0; iy < settings.arrayY; iy++) {
@@ -296,10 +311,18 @@ export function Viewport3D({ geometry, settings, onRendererReady, onCornerOffset
           const obj = settings.displayMode === "points" ? new THREE.Points(geometry, mat.clone()) : new THREE.Mesh(geometry, mat.clone());
           obj.position.set((ix - (settings.arrayX - 1) * 0.5) * stepX, (iy - (settings.arrayY - 1) * 0.5) * stepY, (iz - (settings.arrayZ - 1) * 0.5) * stepZ);
           group.add(obj);
+          if (settings.showMeshWires && quadLinePositions && settings.displayMode !== "points") {
+            const lineGeom = new THREE.BufferGeometry();
+            lineGeom.setAttribute("position", new THREE.BufferAttribute(quadLinePositions, 3));
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x71829d, transparent: true, opacity: 0.7 });
+            const lines = new THREE.LineSegments(lineGeom, lineMat);
+            lines.position.copy(obj.position);
+            group.add(lines);
+          }
         }
       }
     }
-  }, [geometry, settings.displayMode, settings.material, settings.arrayX, settings.arrayY, settings.arrayZ, settings.cropX, settings.cropY, settings.cropZ, settings.scale, settings.dichroicA, settings.dichroicB, settings.dichroicC, settings.dichroicPower, clipPlane]);
+  }, [geometry, settings.displayMode, settings.foilMaterial, settings.showBackFaces, settings.showMeshWires, settings.arrayX, settings.arrayY, settings.arrayZ, settings.cropX, settings.cropY, settings.cropZ, settings.scale, settings.dichroicA, settings.dichroicB, settings.dichroicC, settings.dichroicPower, clipPlane]);
 
   return <div className="viewport" ref={mountRef} />;
 }
