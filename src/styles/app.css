@@ -1,0 +1,65 @@
+:root {
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  color: #1d2b30;
+  background: #e8ece8;
+}
+
+* { box-sizing: border-box; }
+body, html, #root { margin: 0; width: 100%; height: 100%; }
+
+.app {
+  display: grid;
+  grid-template-columns: 320px 1fr 320px;
+  height: 100%;
+  background: radial-gradient(circle at 20% 10%, #f7faf7, #e1e7e2);
+}
+
+.panel {
+  padding: 14px;
+  overflow: auto;
+  border-right: 1px solid #c7d1cb;
+}
+
+.info { border-right: none; border-left: 1px solid #c7d1cb; }
+.controls h1 { margin: 0; font-size: 1.35rem; }
+.tag { margin-top: 6px; margin-bottom: 12px; color: #44616a; font-size: 0.88rem; }
+
+label { font-size: 0.8rem; margin-top: 10px; margin-bottom: 4px; display: block; }
+input, select, button {
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #9fb2ad;
+  background: #f5f8f6;
+}
+.inlineCheck { display: flex; align-items: center; gap: 8px; }
+.inlineCheck input { width: auto; padding: 0; }
+.tiny { font-size: 0.76rem; color: #49636a; margin: 6px 0 10px; }
+
+.triplet {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.stage { position: relative; }
+.viewport { width: 100%; height: 100%; }
+
+.btnrow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.warn {
+  border-left: 4px solid #b95e2f;
+  background: #fff1e6;
+  padding: 8px;
+}
+
+@media (max-width: 1120px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 50vh auto; }
+  .panel { border: none; border-bottom: 1px solid #c7d1cb; }
+  .info { border-top: 1px solid #c7d1cb; }
+}
