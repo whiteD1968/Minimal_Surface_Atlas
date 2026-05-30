@@ -32,6 +32,9 @@ input, select, button {
   border: 1px solid #9fb2ad;
   background: #f5f8f6;
 }
+.controlRow { margin-bottom: 2px; }
+.valueRow { display: grid; grid-template-columns: 1fr 72px; gap: 8px; align-items: center; }
+.valueInput { text-align: right; }
 .inlineCheck { display: flex; align-items: center; gap: 8px; }
 .inlineCheck input { width: auto; padding: 0; }
 .tiny { font-size: 0.76rem; color: #49636a; margin: 6px 0 10px; }

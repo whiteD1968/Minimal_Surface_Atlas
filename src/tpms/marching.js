@@ -86,6 +86,52 @@ function trilinearOffset(u, v, w, offsets) {
   ];
 }
 
+function latticeIndex(ix, iy, iz, nx, ny) {
+  return ix + nx * (iy + ny * iz);
+}
+
+function latticeOffset(u, v, w, lattice) {
+  const { divX, divY, divZ, offsets } = lattice;
+  if (!offsets?.length || divX < 1 || divY < 1 || divZ < 1) return [0, 0, 0];
+
+  const nx = divX + 1;
+  const ny = divY + 1;
+  const nz = divZ + 1;
+
+  const gx = Math.max(0, Math.min(divX, u * divX));
+  const gy = Math.max(0, Math.min(divY, v * divY));
+  const gz = Math.max(0, Math.min(divZ, w * divZ));
+
+  const i0 = Math.min(divX - 1, Math.floor(gx));
+  const j0 = Math.min(divY - 1, Math.floor(gy));
+  const k0 = Math.min(divZ - 1, Math.floor(gz));
+  const i1 = i0 + 1;
+  const j1 = j0 + 1;
+  const k1 = k0 + 1;
+
+  const tx = gx - i0;
+  const ty = gy - j0;
+  const tz = gz - k0;
+
+  const c000 = offsets[latticeIndex(i0, j0, k0, nx, ny)] || [0, 0, 0];
+  const c100 = offsets[latticeIndex(i1, j0, k0, nx, ny)] || [0, 0, 0];
+  const c010 = offsets[latticeIndex(i0, j1, k0, nx, ny)] || [0, 0, 0];
+  const c110 = offsets[latticeIndex(i1, j1, k0, nx, ny)] || [0, 0, 0];
+  const c001 = offsets[latticeIndex(i0, j0, k1, nx, ny)] || [0, 0, 0];
+  const c101 = offsets[latticeIndex(i1, j0, k1, nx, ny)] || [0, 0, 0];
+  const c011 = offsets[latticeIndex(i0, j1, k1, nx, ny)] || [0, 0, 0];
+  const c111 = offsets[latticeIndex(i1, j1, k1, nx, ny)] || [0, 0, 0];
+
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const c00 = lerp(c000, c100, tx);
+  const c10 = lerp(c010, c110, tx);
+  const c01 = lerp(c001, c101, tx);
+  const c11 = lerp(c011, c111, tx);
+  const c0 = lerp(c00, c10, ty);
+  const c1 = lerp(c01, c11, ty);
+  return lerp(c0, c1, tz);
+}
+
 export function resolveAdaptiveResolution(settings) {
   if (!settings.adaptiveQuality) return settings.resolution;
   const volume = settings.cropX * settings.cropY * settings.cropZ;
@@ -95,7 +141,7 @@ export function resolveAdaptiveResolution(settings) {
 }
 
 export function buildImplicitBuffers(params) {
-  const { surfaceKey, resolution, repeats, frequency, isovalue, thickness, mode, crop, scale, cornerOffsets = [] } = params;
+  const { surfaceKey, resolution, repeats, frequency, isovalue, thickness, mode, crop, scale, cornerOffsets = [], lattice = null } = params;
   const nx = resolution;
   const ny = resolution;
   const nz = resolution;
@@ -112,7 +158,9 @@ export function buildImplicitBuffers(params) {
     const u = (x - min[0]) / (max[0] - min[0]);
     const v = (y - min[1]) / (max[1] - min[1]);
     const w = (z - min[2]) / (max[2] - min[2]);
-    const off = trilinearOffset(u, v, w, offsets);
+    const offCorner = trilinearOffset(u, v, w, offsets);
+    const offLattice = lattice ? latticeOffset(u, v, w, lattice) : [0, 0, 0];
+    const off = [offCorner[0] + offLattice[0], offCorner[1] + offLattice[1], offCorner[2] + offLattice[2]];
 
     const fx = (x + off[0]) * frequency * repeats.x;
     const fy = (y + off[1]) * frequency * repeats.y;
